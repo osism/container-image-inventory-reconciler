@@ -59,6 +59,7 @@ class BulkDataLoader:
         self.batch_size = batch_size
         self.device_interfaces: Dict[int, List[Any]] = {}
         self.interface_ips: Dict[int, List[Any]] = {}
+        self._interfaces_by_id: Dict[int, Any] = {}
 
     @staticmethod
     def _chunk_list(items: List[Any], chunk_size: int) -> List[List[Any]]:
@@ -135,12 +136,13 @@ class BulkDataLoader:
                 f"from {len(device_id_batches)} batches"
             )
 
-            # Group interfaces by device ID
+            # Group interfaces by device ID and index by ID for full parent lookups
             for interface in all_interfaces:
                 device_id = interface.device.id
                 if device_id not in self.device_interfaces:
                     self.device_interfaces[device_id] = []
                 self.device_interfaces[device_id].append(interface)
+                self._interfaces_by_id[interface.id] = interface
 
             # Extract all interface IDs for IP address lookup
             interface_ids = [interface.id for interface in all_interfaces]
@@ -195,6 +197,7 @@ class BulkDataLoader:
             # Clear any partial data on error
             self.device_interfaces.clear()
             self.interface_ips.clear()
+            self._interfaces_by_id.clear()
             raise
 
     def get_device_interfaces(self, device: Any) -> List[Any]:
@@ -219,6 +222,10 @@ class BulkDataLoader:
         """
         return self.interface_ips.get(interface.id, [])
 
+    def get_interface_by_id(self, interface_id: int) -> Any:
+        """Return the full interface object for an ID, or None if not cached."""
+        return self._interfaces_by_id.get(interface_id)
+
     def clear(self) -> None:
         """Clear all cached data.
 
@@ -226,6 +233,7 @@ class BulkDataLoader:
         """
         self.device_interfaces.clear()
         self.interface_ips.clear()
+        self._interfaces_by_id.clear()
         logger.debug("Cleared bulk loader cache")
 
     def get_statistics(self) -> Dict[str, int]:

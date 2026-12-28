@@ -908,6 +908,36 @@ class TestVlans:
         loader = _loader_with(device, [vlan], {6: [make_ip("172.16.10.5/20")]})
         assert _extractor(api=object(), loader=loader).extract(device) is None
 
+    def test_vlan_uses_full_parent_from_bulk_loader(self):
+        """Nested parent briefs lack label/tags/mtu; resolve the full parent (#552)."""
+        device = make_device(1, "d1")
+        nested_parent = SimpleNamespace(id=5, name="Ethernet1/1")
+        full_parent = make_interface(
+            id=5, label="oob1", tags=("managed-by-osism",), mtu=9000
+        )
+        vlan = _vlan(6, label="vlan100", parent=nested_parent)
+        loader = _loader_with(device, [vlan], {6: [make_ip("172.16.10.5/20")]})
+        loader._interfaces_by_id[5] = full_parent
+
+        result = _extractor(api=object(), loader=loader).extract(device)
+        assert result["network_vlans"]["vlan100"] == {
+            "id": 100,
+            "link": "oob1",
+            "mtu": 9000,
+            "addresses": ["172.16.10.5/20"],
+        }
+
+    def test_vlan_falls_back_to_nested_parent_when_not_cached(self):
+        device = make_device(1, "d1")
+        parent = make_interface(
+            id=5, label="oob1", tags=("managed-by-osism",), mtu=9000
+        )
+        vlan = _vlan(6, label="vlan100", parent=parent)
+        loader = _loader_with(device, [vlan], {6: [make_ip("172.16.10.5/20")]})
+
+        result = _extractor(api=object(), loader=loader).extract(device)
+        assert result["network_vlans"]["vlan100"]["link"] == "oob1"
+
     def test_vlan_with_vrf_is_registered(self):
         device = make_device(1, "d1")
         parent = make_interface(

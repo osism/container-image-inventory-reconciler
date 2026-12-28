@@ -94,6 +94,22 @@ class NetplanExtractor(BaseExtractor):
             pass
         return addresses
 
+    def _get_full_parent_interface(self, interface: Any) -> Any:
+        """Resolve the full parent interface for a VLAN sub-interface.
+
+        NetBox's nested ``interface.parent`` only carries brief fields (id,
+        name, url), missing ``label``, ``tags`` and ``mtu``. Look up the
+        fully-loaded interface in the bulk loader by ID and fall back to the
+        nested object when it is not cached.
+        """
+        parent = getattr(interface, "parent", None)
+        parent_id = getattr(parent, "id", None)
+        if parent_id is not None:
+            full_parent = self.bulk_loader.get_interface_by_id(parent_id)
+            if full_parent is not None:
+                return full_parent
+        return parent
+
     def _resolve_mtu(self, interface: Any, effective_default_mtu: int) -> int:
         """Return the interface's MTU if set, otherwise the effective default."""
         if hasattr(interface, "mtu") and interface.mtu:
@@ -414,11 +430,13 @@ class NetplanExtractor(BaseExtractor):
                 # Check if interface has untagged VLAN and parent interface
                 if hasattr(interface, "untagged_vlan") and interface.untagged_vlan:
                     if hasattr(interface, "parent") and interface.parent:
+                        parent_interface = self._get_full_parent_interface(interface)
+
                         # Check if parent interface also has managed-by-osism tag
                         parent_has_tag = False
-                        if hasattr(interface.parent, "tags") and interface.parent.tags:
+                        if hasattr(parent_interface, "tags") and parent_interface.tags:
                             parent_tag_slugs = [
-                                tag.slug for tag in interface.parent.tags
+                                tag.slug for tag in parent_interface.tags
                             ]
                             parent_has_tag = "managed-by-osism" in parent_tag_slugs
 
@@ -430,18 +448,19 @@ class NetplanExtractor(BaseExtractor):
                             interface.label if interface.label else interface.name
                         )
                         if vlan_name:
+                            parent_label = getattr(parent_interface, "label", None)
                             vlan_config = {
                                 "id": interface.untagged_vlan.vid,
                                 "link": (
-                                    interface.parent.label
-                                    if interface.parent.label
-                                    else interface.parent.name
+                                    parent_label
+                                    if parent_label
+                                    else parent_interface.name
                                 ),
                             }
 
                             # Use parent interface's MTU if available, otherwise use effective default
                             vlan_config["mtu"] = self._resolve_mtu(
-                                interface.parent, effective_default_mtu
+                                parent_interface, effective_default_mtu
                             )
 
                             # Get IP addresses for this VLAN interface
